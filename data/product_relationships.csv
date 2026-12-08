@@ -1,0 +1,5 @@
+source_category,target_category,relationship,explanation
+desk,chair,complementary,A workspace usually needs a suitable chair
+desk,lamp,complementary,Task lighting can improve workspace usability
+desk,storage,optional,Storage can help organise a workspace
+monitor,accessory,conditional,Check monitor stand and connection compatibility
