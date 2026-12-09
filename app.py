@@ -98,9 +98,9 @@ def clean(d):
     goal = d.get("goal") if d.get("goal") in SC else None
     keys = {s[0] for s in SC[goal][1]} if goal else set()
     num = lambda v, lo, hi: min(hi, max(lo, int(round(float(v))))) if v not in (None, "") else None
-    out = {"goal": goal, "budget": num(d.get("budget_eur"), 150, 3000), "style": d.get("style") if d.get("style") in STYLES else None,
-           "wall": num(d.get("wall_cm"), 60, 400), "depth": num(d.get("depth_cm"), 60, 400),
-           "rw": num(d.get("room_w_cm"), 150, 1500), "rl": num(d.get("room_l_cm"), 150, 1500),
+    out = {"goal": goal, "budget": num(d.get("budget_eur"), 150, 5000), "style": d.get("style") if d.get("style") in STYLES else None,
+           "wall": num(d.get("wall_cm"), 60, 1000), "depth": num(d.get("depth_cm"), 60, 1000),
+           "rw": num(d.get("room_w_cm"), 150, 5000), "rl": num(d.get("room_l_cm"), 150, 5000),
            "bed": d.get("bed_size") if d.get("bed_size") in BEDS else None,
            "use": d.get("use") if d.get("use") in USES else None,
            "size": d.get("size") if d.get("size") in ("small", "large") else None,
@@ -147,16 +147,19 @@ def interpret(text):
 # ============ State and callbacks
 for k, v in dict(sel=None, tiers=None, tier="balanced", err="", cmp=None, cart="", ai_calls=0, pending=False, understood=None, src="",
                  mode="Build my project", goal="office", budget=750, style="Minimalist", wall=0, depth=0, bed="140x200",
-                 use=USES["full_time"], rw=0, rl=0, prompt="", note="", start_id=None, sig=None, ai_summary="", facts="").items():
+                 use=USES["full_time"], rw=0, rl=0, prompt="", note="", start_id=None, sig=None, ai_summary="", facts="", built=False, applied_text="").items():
     ss.setdefault(k, v)
 
 def reset_all():
-    ss.sel, ss.tiers, ss.err, ss.cmp, ss.cart, ss.ai_summary = None, None, "", None, "", ""
+    ss.sel, ss.tiers, ss.err, ss.cmp, ss.cart, ss.ai_summary, ss.built = None, None, "", None, "", "", False
 
-def generate():
-    ss.err, ss.note, ss.understood = "", "", None
+def generate(force=False):
+    """Reads NEW text once to fill the sidebar settings, then builds. Unchanged text never overwrites later sidebar edits."""
+    ss.err, ss.note = "", ""
     text = ss.prompt.strip()
-    if text:
+    if text and (force or text != ss.applied_text):
+        ss.understood = None
+        ss.applied_text = text
         d, src = interpret(text)
         if any(d[k] for k in d):
             ss.understood, ss.src = d, src
@@ -178,11 +181,11 @@ def generate():
 
 def run_example(t):
     ss.prompt = t
-    generate()
+    generate(force=True)
 
 def reset_full():
     reset_all()
-    ss.prompt, ss.understood, ss.note = "", None, ""
+    ss.prompt, ss.understood, ss.note, ss.applied_text = "", None, "", ""
     for g in SC: ss[f"own_{g}"] = []
     ss.wall = ss.depth = ss.rw = ss.rl = 0
 
@@ -233,19 +236,20 @@ st.markdown("""<style>
 # ============ Sidebar
 with st.sidebar:
     st.subheader("Your project")
-    st.radio("How would you like to start?", ["Build my project", "Complete my product"], key="mode", on_change=reset_all)
-    st.selectbox("What are you creating?", list(SC), format_func=lambda k: SC[k][0], key="goal", on_change=reset_all)
-    st.slider("Your budget (€)", 150, 3000, step=10, key="budget")
+    st.radio("How would you like to start?", ["Build my project", "Complete my product"], key="mode")
+    st.selectbox("What are you creating?", list(SC), format_func=lambda k: SC[k][0], key="goal")
+    st.slider("Your budget (€)", 150, 5000, step=10, key="budget")
     st.selectbox("Preferred style", STYLES, key="style")
-    st.number_input("Available wall width (cm)", 0, 400, step=10, key="wall", help="0 means no limit: products are not checked against your space.")
-    st.number_input("Available depth (cm)", 0, 400, step=10, key="depth", help="0 means no limit.")
+    st.number_input("Available wall width (cm)", 0, 1000, step=10, key="wall", help="0 means no limit: products are not checked against your space.")
+    st.number_input("Available depth (cm)", 0, 1000, step=10, key="depth", help="0 means no limit.")
     if ss.goal in ("office", "moving"):
         st.selectbox("How will you use the office?", list(USES.values()), key="use")
     if ss.goal in ("bedroom", "moving"):
         st.selectbox("Bed size", BEDS, key="bed")
     with st.expander("Room details (optional)"):
-        st.number_input("Room width (cm)", 0, 1500, step=10, key="rw", help="0 means unknown.")
-        st.number_input("Room length (cm)", 0, 1500, step=10, key="rl", help="0 means unknown.")
+        st.number_input("Room width (cm)", 0, 5000, step=10, key="rw", help="0 means unknown.")
+        st.number_input("Room length (cm)", 0, 5000, step=10, key="rl", help="0 means unknown.")
+    st.caption("Describe your project (or set these filters) and click Generate. After that, the basket updates automatically whenever you change a setting.")
 
 mode, goal, budget, style, wall, depth = ss.mode, ss.goal, ss.budget, ss.style, ss.wall, ss.depth
 SLOTS = SC[goal][1]
@@ -376,7 +380,7 @@ cur_sig = lambda: (mode, goal, budget, style, wall, depth, bed, ss.use, ss.rw, s
 st.subheader("Tell us what you need")
 st.text_area("Describe your project", key="prompt", height=100,
              placeholder="e.g. I want to turn the corner of my small bedroom into a home office for 500 euro. My wall is 110 cm wide and I already own a laptop.")
-st.caption("Optional. Leave it empty to use the settings in the sidebar.")
+st.caption("Optional. Your description fills in the settings once. After that, change anything in the sidebar and the basket updates by itself.")
 ex = ["Turn a corner of my small bedroom into a home office for 500 euro, wall width 110 cm",
       "Scandinavian bedroom for 800 euro with a 160x200 bed",
       "I am moving into a new apartment, I need an office and bedroom for 1500 euro"]
@@ -392,24 +396,27 @@ b1, b2 = st.columns(2)
 b1.button("✨ Generate my smart basket", type="primary", on_click=generate, use_container_width=True)
 b2.button("Reset basket", on_click=reset_full, use_container_width=True)
 
-if ss.pending:
-    ss.pending = False
+if ss.pending or (ss.built and ss.sig != cur_sig()):
+    fresh = ss.pending
+    ss.pending, ss.built = False, True
     ss.tiers, ss.err = build_all(owned, start, lock)
-    ss.sel = dict(ss.tiers["balanced"]) if ss.tiers else None
-    ss.tier, ss.cmp, ss.cart, ss.ai_summary, ss.sig = "balanced", None, "", "", cur_sig()
+    ss.tier = "balanced" if fresh or ss.tier not in TIERS else ss.tier
+    ss.sel = dict(ss.tiers[ss.tier]) if ss.tiers else None
+    ss.cmp, ss.cart, ss.ai_summary, ss.sig = None, "", "", cur_sig()
+    if not fresh:
+        st.toast("Basket updated to match your settings", icon="✅")
 
 if ss.note:
     st.info(ss.note)
-if ss.understood:
-    u = ss.understood
-    pills = ([f"Project: {SC[u['goal']][0]}"] if u["goal"] else []) + [f"Budget: {E(u['budget'] or budget)}" + ("" if u["budget"] else " (from sidebar)")] + \
-            ([f"Style: {u['style']}"] if u["style"] else []) + [f"Space: {u.get('space', 'not set')}"] + \
-            [] + ([f"Room: {u['rw']} × {u['rl']} cm"] if u["rw"] and u["rl"] else []) + \
-            ([f"Use: {USES[u['use']]}"] if u["use"] else []) + ([f"Bed: {u['bed']}"] if u["bed"] else []) + \
-            [f"Already own: {LABEL.get(k, k)}" for k in u["owned"] if k in LABEL]
-    st.markdown("<span class='meta'>Understood by " + ss.src + ":</span><br>" + "".join(f"<span class='pill'>{p}</span>" for p in pills), unsafe_allow_html=True)
-    if ss.src != "Claude":
-        st.caption("Add ANTHROPIC_API_KEY to the app secrets to enable full AI understanding.")
+if ss.built:
+    sp = f"{wall or 'any'} × {depth or 'any'} cm" if wall or depth else "no limit"
+    pills = [f"Project: {SC[goal][0]}", f"Budget: {E(budget)}", f"Style: {style}", f"Space: {sp}"] + \
+            ([f"Use: {ss.use}"] if goal in ("office", "moving") else []) + ([f"Bed: {bed}"] if "mattress" in LABEL else []) + \
+            [f"Already own: {s_[1]}" for s_ in SLOTS if s_[0] in owned]
+    st.markdown("<span class='meta'>Settings used for this basket. Change them in the sidebar and the basket updates automatically:</span><br>"
+                + "".join(f"<span class='pill'>{p}</span>" for p in pills), unsafe_allow_html=True)
+    if ss.understood:
+        st.caption(f"Filled in from your description by {ss.src}." + ("" if ss.src == "Claude" else " Add ANTHROPIC_API_KEY to the app secrets for full AI understanding."))
 
 # ============ Results
 if ss.err:
@@ -417,8 +424,6 @@ if ss.err:
 
 if ss.sel is not None and ss.tiers:
     sel = ss.sel
-    if ss.sig != cur_sig():
-        st.info("Your settings changed. Click Generate my smart basket to refresh the basket.")
     keys = order_keys(sel)
     pkeys = [k for k in keys if not k.startswith("acc_")]
     total = sum(sel[k]["price"] for k in keys); left = budget - total
@@ -607,4 +612,4 @@ with st.expander("What this prototype shows, and what it does not"):
                 "are deterministic code, so every number can be audited.\n\n"
                 "**Simulated:** a small synthetic catalogue, simplified geometry (width, depth and chair clearance only, no windows or power outlets), "
                 "and hand-written product relationships. A real version would use bol's catalogue, live prices and attribute data.\n\n"
-                "**Proposed metrics, not measured:** recommendation acceptance, compatibility accuracy, basket completeness, conversion and returns.")
+                "**Proposed metrics, not measured:** recommendation acceptance, compatibility accuracy, basket completeness, conversion and returns.") 
