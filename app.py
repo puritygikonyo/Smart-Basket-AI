@@ -63,6 +63,7 @@ WALLRUN = {"desk", "storage", "wardrobe"}   # items that stand along the wall an
 CLEAR = 60                                  # cm of chair clearance behind a desk
 STYLES = ["Minimalist", "Scandinavian", "Modern", "Industrial"]
 BEDS = ["140x200", "160x200"]
+SIZE = {"small": (110, 130)}   # wording like "small" or "large" when no measurements are given; large means no limit
 USES = {"full_time": "Full-time remote work", "occasional": "Study or occasional use"}
 TIERS = {"essential": ("Essential", "Core necessities only"), "balanced": ("Balanced", "Quality and value"), "premium": ("Premium", "Best available within budget")}
 REL = {"desk": [("chair", "complementary"), ("lamp", "complementary"), ("storage", "complementary"), ("keyboard", "optional"), ("organiser", "optional")],
@@ -80,6 +81,7 @@ SYS = ("You convert a shopper's free-text request into JSON for a home-shopping 
        "budget_eur (number or null), style (Minimalist, Scandinavian, Modern or Industrial, or null), "
        "wall_cm (available wall width for the furniture, number or null), depth_cm (number or null), "
        "room_w_cm and room_l_cm (room size in cm, or null), bed_size ('140x200' or '160x200' or null), "
+       "size ('small' or 'large' only if the shopper describes the space that way without giving measurements, else null), "
        "use ('full_time' for daily remote work, 'occasional' for study or light use, or null), "
        "owned (list of item keys the shopper already has). Office keys: desk, chair, lamp, storage, monitor, keyboard, organiser. "
        "Bedroom keys: wardrobe, mattress, bedding, nightstand, blamp, rug, curtains. "
@@ -101,6 +103,7 @@ def clean(d):
            "rw": num(d.get("room_w_cm"), 150, 1500), "rl": num(d.get("room_l_cm"), 150, 1500),
            "bed": d.get("bed_size") if d.get("bed_size") in BEDS else None,
            "use": d.get("use") if d.get("use") in USES else None,
+           "size": d.get("size") if d.get("size") in ("small", "large") else None,
            "owned": [k for k in (d.get("owned") or []) if k in keys]}
     if out["budget"]: out["budget"] = int(round(out["budget"] / 10) * 10)
     return out
@@ -123,7 +126,8 @@ def keyword_parse(text):
                   "wall_cm": wm.group(1) if wm else None, "depth_cm": dm.group(1) if dm else None,
                   "room_w_cm": float(rm.group(1).replace(",", ".")) * 100 if rm else None,
                   "room_l_cm": float(rm.group(2).replace(",", ".")) * 100 if rm else None,
-                  "bed_size": "160x200" if "160" in t else ("140x200" if "140x200" in t else None), "owned": owned})
+                  "bed_size": "160x200" if "160" in t else ("140x200" if "140x200" in t else None), "owned": owned,
+                  "size": "large" if re.search(r"large|big|spacious|roomy", t) else "small" if re.search(r"small|compact|tiny|little", t) else None})
 
 def interpret(text):
     key = get_secret("ANTHROPIC_API_KEY")
@@ -142,8 +146,8 @@ def interpret(text):
 
 # ============ State and callbacks
 for k, v in dict(sel=None, tiers=None, tier="balanced", err="", cmp=None, cart="", ai_calls=0, pending=False, understood=None, src="",
-                 mode="Build my project", goal="office", budget=750, style="Minimalist", wall=140, depth=160, bed="140x200",
-                 use=USES["full_time"], rw=300, rl=400, prompt="", note="", start_id=None, sig=None, ai_summary="", facts="").items():
+                 mode="Build my project", goal="office", budget=750, style="Minimalist", wall=0, depth=0, bed="140x200",
+                 use=USES["full_time"], rw=0, rl=0, prompt="", note="", start_id=None, sig=None, ai_summary="", facts="").items():
     ss.setdefault(k, v)
 
 def reset_all():
@@ -157,8 +161,14 @@ def generate():
         if any(d[k] for k in d):
             ss.understood, ss.src = d, src
             if d["goal"]: ss.goal = d["goal"]
-            for k in ("budget", "style", "wall", "depth", "bed", "rw", "rl"):
+            for k in ("budget", "style", "bed"):
                 if d[k]: ss[k] = d[k]
+            sw, sd = SIZE.get(d["size"], (0, 0))
+            ss.wall, ss.depth = d["wall"] or sw, d["depth"] or sd
+            ss.rw, ss.rl = d["rw"] or 0, d["rl"] or 0
+            d["space"] = f"{ss.wall or 'any'} × {ss.depth or 'any'} cm" if ss.wall or ss.depth else "no limit"
+            if not (ss.wall or ss.depth):
+                ss.note = "No measurements in your text, so no space limit was applied. Add a wall width and depth to check that products fit."
             if d["use"]: ss.use = USES[d["use"]]
             if d["owned"]:
                 ss[f"own_{ss.goal}"] = [s_[1] for s_ in SC[ss.goal][1] if s_[0] in d["owned"]]
@@ -174,6 +184,7 @@ def reset_full():
     reset_all()
     ss.prompt, ss.understood, ss.note = "", None, ""
     for g in SC: ss[f"own_{g}"] = []
+    ss.wall = ss.depth = ss.rw = ss.rl = 0
 
 def pick_tier(t):
     ss.tier, ss.sel, ss.cmp, ss.cart, ss.ai_summary = t, dict(ss.tiers[t]), None, "", ""
@@ -226,15 +237,15 @@ with st.sidebar:
     st.selectbox("What are you creating?", list(SC), format_func=lambda k: SC[k][0], key="goal", on_change=reset_all)
     st.slider("Your budget (€)", 150, 3000, step=10, key="budget")
     st.selectbox("Preferred style", STYLES, key="style")
-    st.number_input("Available wall width (cm)", 60, 400, key="wall")
-    st.number_input("Available depth (cm)", 60, 400, key="depth")
+    st.number_input("Available wall width (cm)", 0, 400, step=10, key="wall", help="0 means no limit: products are not checked against your space.")
+    st.number_input("Available depth (cm)", 0, 400, step=10, key="depth", help="0 means no limit.")
     if ss.goal in ("office", "moving"):
         st.selectbox("How will you use the office?", list(USES.values()), key="use")
     if ss.goal in ("bedroom", "moving"):
         st.selectbox("Bed size", BEDS, key="bed")
     with st.expander("Room details (optional)"):
-        st.number_input("Room width (cm)", 150, 1500, key="rw")
-        st.number_input("Room length (cm)", 150, 1500, key="rl")
+        st.number_input("Room width (cm)", 0, 1500, step=10, key="rw", help="0 means unknown.")
+        st.number_input("Room length (cm)", 0, 1500, step=10, key="rl", help="0 means unknown.")
 
 mode, goal, budget, style, wall, depth = ss.mode, ss.goal, ss.budget, ss.style, ss.wall, ss.depth
 SLOTS = SC[goal][1]
@@ -249,9 +260,9 @@ wt = lambda k, w: w * (1.4 if full_time and k in ("desk", "chair") else 1)
 
 def reason(x):
     """Why a product cannot fit the entered space, or None if it fits on its own."""
-    if x["w"] > wall: return f"{x['w']} cm wide, your wall is {wall} cm"
-    if x["d"] > depth: return f"{x['d']} cm deep, you have {depth} cm"
-    if x["cat"] == "desk" and x["d"] + CLEAR > depth: return f"needs {x['d'] + CLEAR} cm depth including chair clearance, you have {depth} cm"
+    if wall and x["w"] > wall: return f"{x['w']} cm wide, your wall is {wall} cm"
+    if depth and x["d"] > depth: return f"{x['d']} cm deep, you have {depth} cm"
+    if depth and x["cat"] == "desk" and x["d"] + CLEAR > depth: return f"needs {x['d'] + CLEAR} cm depth including chair clearance, you have {depth} cm"
     return None
 
 def cd(k):
@@ -259,7 +270,7 @@ def cd(k):
 
 def ok_fit(sel, k, x):
     """Combined check: items standing along the same wall must share its width."""
-    if k not in WALLRUN: return True
+    if k not in WALLRUN or not wall: return True
     used = x["w"] + sum(sel[j]["w"] for j in sel if j in WALLRUN and j != k and STAGE.get(j) == STAGE[k])
     return used <= wall
 
@@ -288,7 +299,10 @@ def build(owned, start, lock, tier):
             if s[2] == "req" or k == lock:
                 sel[k] = start if k == lock else pick0(k, pref)
                 if sel[k] is None:
-                    return None, f"Nothing in the demo catalogue fits your space for: {s[1]}. Try a wider wall or more depth."
+                    pw = [x for x in P if x["cat"] == k and x["w"]]
+                    hint = (f" The smallest option is {min(x['w'] for x in pw)} cm wide and {min(x['d'] for x in pw) + (CLEAR if k == 'desk' else 0)} cm deep"
+                            f" (including chair clearance for desks); your space is {wall or 'any'} × {depth or 'any'} cm.") if pw else ""
+                    return None, f"Nothing in the demo catalogue fits your space for: {s[1]}." + hint + " Increase the space, or set it to 0 for no limit."
         cost = sum(eff(x) for x in sel.values())
         if cost <= budget: break
     if cost > budget:
@@ -388,9 +402,9 @@ if ss.note:
     st.info(ss.note)
 if ss.understood:
     u = ss.understood
-    pills = ([f"Project: {SC[u['goal']][0]}"] if u["goal"] else []) + ([f"Budget: {E(u['budget'])}"] if u["budget"] else []) + \
-            ([f"Style: {u['style']}"] if u["style"] else []) + ([f"Wall: {u['wall']} cm"] if u["wall"] else []) + \
-            ([f"Depth: {u['depth']} cm"] if u["depth"] else []) + ([f"Room: {u['rw']} × {u['rl']} cm"] if u["rw"] and u["rl"] else []) + \
+    pills = ([f"Project: {SC[u['goal']][0]}"] if u["goal"] else []) + [f"Budget: {E(u['budget'] or budget)}" + ("" if u["budget"] else " (from sidebar)")] + \
+            ([f"Style: {u['style']}"] if u["style"] else []) + [f"Space: {u.get('space', 'not set')}"] + \
+            [] + ([f"Room: {u['rw']} × {u['rl']} cm"] if u["rw"] and u["rl"] else []) + \
             ([f"Use: {USES[u['use']]}"] if u["use"] else []) + ([f"Bed: {u['bed']}"] if u["bed"] else []) + \
             [f"Already own: {LABEL.get(k, k)}" for k in u["owned"] if k in LABEL]
     st.markdown("<span class='meta'>Understood by " + ss.src + ":</span><br>" + "".join(f"<span class='pill'>{p}</span>" for p in pills), unsafe_allow_html=True)
@@ -427,13 +441,16 @@ if ss.sel is not None and ss.tiers:
 
     # ---- Space analysis
     st.header("Space analysis")
-    rows = [("ok", f"Workspace {wall} × {depth} cm" + (f" in a {ss.rw} × {ss.rl} cm room ({round(wall * depth / (ss.rw * ss.rl) * 100)}% of the floor)." if ss.rw and ss.rl else "."))]
+    if wall or depth:
+        rows = [("ok", f"Workspace {wall or 'any'} × {depth or 'any'} cm" + (f" in a {ss.rw} × {ss.rl} cm room ({round(wall * depth / (ss.rw * ss.rl) * 100)}% of the floor)." if wall and depth and ss.rw and ss.rl else "."))]
+    else:
+        rows = [("wa", "No space limit is set, so fit was not checked. Enter a wall width and depth in the sidebar to see which products are rejected.")]
     for stg in dict.fromkeys(s[5] for s in SLOTS):
         run = [k for k in pkeys if k in WALLRUN and STAGE[k] == stg]
         if run:
             used = sum(sel[k]["w"] for k in run)
-            rows.append(("ok" if used <= wall else "er", f"{stg} wall: " + " + ".join(f"{LABEL[k]} {sel[k]['w']} cm" for k in run) + f" = {used} of {wall} cm ({wall - used} cm free)."))
-    if "desk" in sel:
+            rows.append(("ok" if (not wall or used <= wall) else "er", f"{stg} wall: " + " + ".join(f"{LABEL[k]} {sel[k]['w']} cm" for k in run) + f" = {used} cm" + (f" of {wall} cm ({wall - used} cm free)." if wall else ".")))
+    if "desk" in sel and depth:
         dd = sel["desk"]["d"]
         rows.append(("ok" if dd + CLEAR <= depth else "er", f"Depth: desk {dd} cm + {CLEAR} cm chair clearance = {dd + CLEAR} of {depth} cm."))
     for k in pkeys:
@@ -524,11 +541,14 @@ if ss.sel is not None and ss.tiers:
     L.append(("wa", f"{len(accs)} required accessor{'y was' if len(accs) == 1 else 'ies were'} added automatically: " + ", ".join(accs) + ".") if accs
              else ("ok", "No hidden extra purchases: every selected product works on its own."))
     fl = [sel[k] for k in pkeys if sel[k]["w"] and any(s[0] == k and s[4] for s in SLOTS)]
-    if fl:
+    if fl and wall and depth:
         pct = sum(x["w"] * x["d"] for x in fl) / (wall * depth) * 100
         L.append(("wa" if pct > 75 else "ok", f"Floor items use about {round(pct)}% of your {wall} x {depth} cm space." + (" It may feel crowded." if pct > 75 else "")))
+    if fl and (wall or depth):
         bad = [x["name"] for k in pkeys for x in [sel[k]] if x["w"] and reason(x)]
         L.append(("wa", "Your starting product is larger than the space you entered: " + ", ".join(bad) + ".") if bad else ("ok", "Every item fits the width and depth you entered."))
+    elif fl:
+        L.append(("wa", "No space limit is set, so fit was not checked."))
     if "mattress" in sel: L.append(("ok", f"Mattress and bedding both match bed size {bed}."))
     if full_time and "chair" in sel and sel["chair"]["rating"] < 4.2:
         L.append(("wa", f"{sel['chair']['name']} is rated {sel['chair']['rating']:.1f}. For full-time work, compare chair options."))
@@ -554,10 +574,12 @@ if ss.sel is not None and ss.tiers:
     # ---- Project summary
     st.header("Project summary")
     tn = TIERS[ss.tier][0]
-    facts = [f"Your workspace is {wall} × {depth} cm and your budget is {E(budget)}.",
+    facts = [f"Your workspace is {wall or 'any'} × {depth or 'any'} cm and your budget is {E(budget)}." if wall or depth else f"Your budget is {E(budget)} and no space limit was set.",
              f"The {tn} basket has {len(keys)} items for {E(total)}, leaving {E(left)}." if left >= 0 else f"The {tn} basket costs {E(total)}, which is {E(-left)} over budget."]
     desk = sel.get("desk")
-    if desk: facts.append(f"The {desk['name']} ({desk['w']} cm wide) fits your {wall} cm wall with {CLEAR} cm of chair clearance and matches your {style} style" if desk["style"] == style else f"The {desk['name']} ({desk['w']} cm wide) fits your {wall} cm wall with {CLEAR} cm of chair clearance.")
+    if desk:
+        fit = f" fits your {wall} cm wall with {CLEAR} cm of chair clearance" if wall and depth else " was chosen"
+        facts.append(f"The {desk['name']} ({desk['w']} cm wide){fit}" + (f" and matches your {style} style." if desk["style"] == style else "."))
     nrej = len([x for k in pkeys for x in P if x["cat"] == k and x["w"] and reason(x)])
     if nrej: facts.append(f"{nrej} products were rejected because they would not fit your space.")
     if accs: facts.append("Required accessories were added automatically: " + ", ".join(accs) + ".")
