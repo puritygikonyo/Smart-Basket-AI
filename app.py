@@ -357,7 +357,7 @@ def why(x, lock):
     return s + (" · fits your space" if x["w"] else "") + (" · your starting product" if x["cat"] == lock else "")
 
 # ============ Header + hero
-st.markdown('<div class="top"><b>Smart Basket</b><span>Concept prototype, synthetic products. Not affiliated with bol.</span></div>', unsafe_allow_html=True)
+st.markdown('<div class="top"><b>Smart Basket</b><span>Concept prototype, synthetic products. Not affiliated with Bol.</span></div>', unsafe_allow_html=True)
 st.markdown('<div class="hero"><h1>Plan your space. Find what fits. Build your basket.</h1><p>Turn a home project into a considered, budget-aware shopping basket.</p></div>', unsafe_allow_html=True)
 st.markdown('<p class="fine">Independent concept prototype using synthetic demonstration products.</p>', unsafe_allow_html=True)
 
@@ -606,10 +606,3 @@ if ss.sel is not None and ss.tiers:
         if b.button(f"Add all {len(keys)} items to cart", type="primary", use_container_width=True, disabled=not keys):
             ss.cart = f"{len(keys)} items worth {E(total)} were added to the bol cart in one step (mock, nothing was ordered)."
         if ss.cart: st.success(ss.cart)
-
-with st.expander("What this prototype shows, and what it does not"):
-    st.markdown("**Real in this demo:** AI turns free text into structured settings; budget fitting, space checks, accessory dependencies and the three configurations "
-                "are deterministic code, so every number can be audited.\n\n"
-                "**Simulated:** a small synthetic catalogue, simplified geometry (width, depth and chair clearance only, no windows or power outlets), "
-                "and hand-written product relationships. A real version would use bol's catalogue, live prices and attribute data.\n\n"
-                "**Proposed metrics, not measured:** recommendation acceptance, compatibility accuracy, basket completeness, conversion and returns.") 
